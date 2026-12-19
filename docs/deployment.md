@@ -46,6 +46,15 @@ This document summarizes the production-facing boundaries that matter for Legacy
 - Real production deployments should leave `CSP_ALLOW_UNSAFE_EVAL` unset unless that risk has been explicitly reviewed and accepted.
 - Development keeps CSP relaxed enough for the Vite dev server.
 
+## Baseline Integrity Migration Preflight
+
+- `pnpm db:migrate` runs `scripts/preflight-baseline-integrity.mjs` before Drizzle starts applying SQL files.
+- The preflight connects with the same `DATABASE_URL` as the migration account, so it validates the real runtime schema path instead of a separate admin-only code path.
+- If `analysisBaselines` and `analysisResults` do not exist yet, preflight skips and initial migrations continue.
+- If only one of those tables exists, preflight fails closed because the schema is in an unexpected partial state.
+- If both tables exist, preflight rejects rows where a baseline points at a missing analysis result or at an analysis result from another project.
+- This keeps `0016_release_baseline_integrity.sql` free of stored procedures and routine privileges; the migration file now contains only the unique index and composite foreign key DDL.
+
 ## Git Import Security
 
 - Legacy Lens blocks loopback, link-local, and private-network Git targets at the application layer.

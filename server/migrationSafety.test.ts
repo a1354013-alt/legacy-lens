@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import mysql from "mysql2/promise";
 import { describe, expect, it } from "vitest";
@@ -10,6 +11,25 @@ const MIGRATION_TEST_TIMEOUT_MS = Number.parseInt(
   process.env.MIGRATION_TEST_TIMEOUT_MS ?? "30000",
   10
 );
+const baselinePreflightScriptPath = path.join(
+  process.cwd(),
+  "scripts",
+  "preflight-baseline-integrity.mjs"
+);
+
+function resolvePnpmExecutable() {
+  if (process.platform === "win32") {
+    return {
+      command: "cmd.exe",
+      args: ["/d", "/s", "/c", "pnpm db:migrate"],
+    };
+  }
+
+  return {
+    command: "pnpm",
+    args: ["db:migrate"],
+  };
+}
 
 function getMigrationFiles() {
   return fs
@@ -25,20 +45,18 @@ function splitSqlStatements(sqlText: string) {
     .filter(Boolean);
 }
 
-function parseConnectionOptions(connectionString: string) {
+function buildAdminConnectionUri(connectionString: string) {
   const url = new URL(connectionString);
-  return {
-    host: url.hostname,
-    port: Number(url.port || "3306"),
-    user: decodeURIComponent(url.username),
-    password: decodeURIComponent(url.password),
-  };
+  url.pathname = "/";
+  url.search = "";
+  url.hash = "";
+  return url.toString();
 }
 
 async function createDatabase(connectionString: string, suffix: string) {
-  const admin = await mysql.createConnection(
-    parseConnectionOptions(connectionString)
-  );
+  const admin = await mysql.createConnection({
+    uri: buildAdminConnectionUri(connectionString),
+  });
   const dbName = `legacy_lens_${suffix}_${Date.now()}`;
   await admin.query(`CREATE DATABASE \`${dbName}\``);
   await admin.end();
@@ -46,9 +64,9 @@ async function createDatabase(connectionString: string, suffix: string) {
 }
 
 async function dropDatabase(connectionString: string, dbName: string) {
-  const admin = await mysql.createConnection(
-    parseConnectionOptions(connectionString)
-  );
+  const admin = await mysql.createConnection({
+    uri: buildAdminConnectionUri(connectionString),
+  });
   await admin.query(`DROP DATABASE IF EXISTS \`${dbName}\``);
   await admin.end();
 }
@@ -60,6 +78,111 @@ async function connectToDatabase(connectionString: string, dbName: string) {
     uri: url.toString(),
     multipleStatements: true,
   });
+}
+
+function buildDatabaseUrl(
+  connectionString: string,
+  dbName: string,
+  credentials?: { user: string; password: string }
+) {
+  const url = new URL(connectionString);
+  url.pathname = `/${dbName}`;
+  if (credentials) {
+    url.username = credentials.user;
+    url.password = credentials.password;
+  }
+  return url.toString();
+}
+
+function runBaselinePreflight(databaseUrl: string) {
+  try {
+    const stdout = execFileSync(process.execPath, [baselinePreflightScriptPath], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        DATABASE_URL: databaseUrl,
+      },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return { ok: true, stdout, stderr: "" };
+  } catch (error) {
+    const execError = error as {
+      stdout?: string | Buffer;
+      stderr?: string | Buffer;
+      message?: string;
+    };
+    return {
+      ok: false,
+      stdout: String(execError.stdout ?? ""),
+      stderr: String(execError.stderr ?? ""),
+      message: execError.message ?? String(error),
+    };
+  }
+}
+
+function runDbMigrate(databaseUrl: string) {
+  try {
+    const pnpmExecutable = resolvePnpmExecutable();
+    const stdout = execFileSync(pnpmExecutable.command, pnpmExecutable.args, {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        DATABASE_URL: databaseUrl,
+      },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return { ok: true, stdout, stderr: "" };
+  } catch (error) {
+    const execError = error as {
+      stdout?: string | Buffer;
+      stderr?: string | Buffer;
+      message?: string;
+    };
+    return {
+      ok: false,
+      stdout: String(execError.stdout ?? ""),
+      stderr: String(execError.stderr ?? ""),
+      message: execError.message ?? String(error),
+    };
+  }
+}
+
+async function createMigrationUser(
+  connectionString: string,
+  dbName: string,
+  suffix: string
+) {
+  const admin = await mysql.createConnection({
+    uri: buildAdminConnectionUri(connectionString),
+  });
+  const token = Date.now().toString(36).slice(-8);
+  const user = `migr_${suffix.slice(0, 8)}_${token}`.slice(0, 32);
+  const password = `pw_${token}_${suffix}`.slice(0, 32);
+
+  try {
+    await admin.query(`CREATE USER '${user}'@'%' IDENTIFIED BY '${password}'`);
+    await admin.query(
+      `GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES ON \`${dbName}\`.* TO '${user}'@'%'`
+    );
+    await admin.query("FLUSH PRIVILEGES");
+  } catch (error) {
+    await admin.query(`DROP USER IF EXISTS '${user}'@'%'`);
+    await admin.end();
+    throw error;
+  }
+
+  await admin.end();
+  return { user, password };
+}
+
+async function dropMigrationUser(connectionString: string, user: string) {
+  const admin = await mysql.createConnection({
+    uri: buildAdminConnectionUri(connectionString),
+  });
+  await admin.query(`DROP USER IF EXISTS '${user}'@'%'`);
+  await admin.end();
 }
 
 async function applyMigrationFiles(
@@ -465,11 +588,15 @@ maybeDescribe("Drizzle migration smoke", () => {
         );
 
         const migration0016 = getMigrationFiles().slice(16);
-        await expect(
-          applyMigrationFiles(connection, migration0016)
-        ).rejects.toThrow(
-          "0016 preflight failed: analysisBaselines contains rows without a matching analysisResults(projectId,id) pair."
+        const preflightFailure = runBaselinePreflight(
+          buildDatabaseUrl(DATABASE_URL as string, dbName)
         );
+        expect(preflightFailure.ok).toBe(false);
+        expect(preflightFailure.stderr).toContain(
+          "Refusing to run migrations because analysisBaselines contains rows that do not match analysisResults(projectId, id)."
+        );
+        expect(preflightFailure.stderr).toContain("baselineProjectId");
+        expect(preflightFailure.stderr).toContain("resultProjectId");
 
         const [missingUniqueIndex] = await connection.query<mysql.RowDataPacket[]>(
           "SHOW INDEX FROM `analysisResults` WHERE Key_name = 'analysisResults_projectId_id_unique'"
@@ -489,6 +616,14 @@ maybeDescribe("Drizzle migration smoke", () => {
           "INSERT INTO `analysisBaselines` (`projectId`, `analysisResultId`) VALUES (1, 2)"
         );
 
+        const preflightSuccess = runBaselinePreflight(
+          buildDatabaseUrl(DATABASE_URL as string, dbName)
+        );
+        expect(preflightSuccess.ok).toBe(true);
+        expect(preflightSuccess.stdout).toContain(
+          "baseline integrity preflight passed"
+        );
+
         await applyMigrationFiles(connection, migration0016);
 
         const [uniqueIndex] = await connection.query<mysql.RowDataPacket[]>(
@@ -503,6 +638,60 @@ maybeDescribe("Drizzle migration smoke", () => {
         expect(compositeFk.length).toBeGreaterThan(0);
       } finally {
         await connection.end();
+        await dropDatabase(DATABASE_URL as string, dbName);
+      }
+    },
+    MIGRATION_TEST_TIMEOUT_MS
+  );
+
+  it(
+    "runs db:migrate successfully for a restricted migration user without routine privileges",
+    async () => {
+      const dbName = await createDatabase(DATABASE_URL as string, "restricted");
+      let migrationUser;
+
+      try {
+        migrationUser = await createMigrationUser(
+          DATABASE_URL as string,
+          dbName,
+          "restricted"
+        );
+        const restrictedDatabaseUrl = buildDatabaseUrl(
+          DATABASE_URL as string,
+          dbName,
+          migrationUser
+        );
+
+        const migrateResult = runDbMigrate(restrictedDatabaseUrl);
+        expect(migrateResult.ok).toBe(true);
+
+        const verificationConnection = await connectToDatabase(
+          DATABASE_URL as string,
+          dbName
+        );
+
+        try {
+          const [uniqueIndex] = await verificationConnection.query<
+            mysql.RowDataPacket[]
+          >(
+            "SHOW INDEX FROM `analysisResults` WHERE Key_name = 'analysisResults_projectId_id_unique'"
+          );
+          const [compositeFk] = await verificationConnection.query<
+            mysql.RowDataPacket[]
+          >(
+            "SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'analysisBaselines' AND CONSTRAINT_NAME = 'analysisBaselines_projectId_analysisResultId_fk'",
+            [dbName]
+          );
+
+          expect(uniqueIndex.length).toBeGreaterThan(0);
+          expect(compositeFk.length).toBeGreaterThan(0);
+        } finally {
+          await verificationConnection.end();
+        }
+      } finally {
+        if (migrationUser) {
+          await dropMigrationUser(DATABASE_URL as string, migrationUser.user);
+        }
         await dropDatabase(DATABASE_URL as string, dbName);
       }
     },

@@ -24,7 +24,7 @@
     "demo:reset": "docker compose -f docker-compose.demo.yml down -v",
     "docker:smoke": "node ./scripts/docker-smoke.mjs",
     "db:generate": "pnpm exec drizzle-kit generate",
-    "db:migrate": "pnpm exec drizzle-kit migrate",
+    "db:migrate": "node scripts/preflight-baseline-integrity.mjs && pnpm exec drizzle-kit migrate",
     "db:push": "pnpm db:generate && pnpm db:migrate"
   },
   "dependencies": {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertCircle, GitBranch, Info, Loader2, Search, TreePine } from "lucide-react";
+import { AlertCircle, Info, Loader2, Search } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getAffectedComponentCount } from "./impactAnalysisSummary";
-import { buildImpactSections, DEFAULT_IMPACT_SECTION_LIMIT } from "./impactAnalysisSections";
+import {ImpactGraph,type ImpactPoint} from "./ImpactGraph"
 import type { ImpactTargetType } from "@shared/contracts";
 import { t } from "@/locales";
 import { impactTargetTypeLabel } from "@/locales/uiLabels";
@@ -33,21 +33,15 @@ export function ImpactAnalysisPanel({ projectId }: ImpactAnalysisPanelProps) {
     const nextTarget = target.trim();
     if (!nextTarget) return;
 
-    setSearchTarget(nextTarget);
+    setTrail([]);setSearchTarget(nextTarget);
     setSearchType(type);
   };
 
-  const impactSections = impactQuery.data ? buildImpactSections(impactQuery.data, DEFAULT_IMPACT_SECTION_LIMIT) : [];
-
-  const toneClassNames: Record<NonNullable<ReturnType<typeof buildImpactSections>[number]["items"][number]["tone"]>, string> = {
-    default: "text-slate-700",
-    symbol: "font-mono text-blue-600",
-    field: "font-mono text-emerald-600",
-    rule: "font-mono text-amber-700",
-    risk: "font-mono text-rose-700",
-  };
-
-  return (
+  const [trail,setTrail]=useState<ImpactPoint[]>([])
+ function follow(point:ImpactPoint){
+ setTarget(point.target);setType(point.type);setSearchTarget(point.target);setSearchType(point.type)
+ }
+   return (
     <div className="space-y-6">
       <Card>
         <CardHeader>
@@ -93,6 +87,7 @@ export function ImpactAnalysisPanel({ projectId }: ImpactAnalysisPanelProps) {
         </CardContent>
       </Card>
 
+      {trail.length>0&&<nav aria-label="追蹤紀錄" className="flex flex-wrap gap-2 text-sm">{trail.map((p,i)=><button key={i} className="text-blue-700" onClick={()=>{setTrail(trail.slice(0,i));follow(p)}}>{p.target} →</button>)}{searchTarget}</nav>}
       {impactQuery.isLoading && searchTarget ? (
         <div className="space-y-4">
           <Skeleton className="h-24 w-full" />
@@ -174,78 +169,7 @@ export function ImpactAnalysisPanel({ projectId }: ImpactAnalysisPanelProps) {
             </Alert>
           ) : null}
 
-          <div className="grid gap-6 md:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <TreePine className="h-5 w-5 text-slate-500" />
-                  {t("impact.affectedTree")}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  <div className="font-medium text-slate-900">{impactQuery.data.target}</div>
-                  <div className="space-y-4 border-l-2 border-slate-100 pl-4">
-                    {impactSections.length > 0 ? (
-                      impactSections.map((section) => (
-                        <div key={section.id}>
-                          <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase text-slate-500">
-                            <span>{section.title}</span>
-                            <Badge variant="outline">{section.count}</Badge>
-                            {section.hiddenCount > 0 ? (
-                              <span className="text-[11px] normal-case text-slate-400">
-                                {t("impact.showingMore", { shown: section.items.length, hidden: section.hiddenCount })}
-                              </span>
-                            ) : null}
-                          </div>
-                          <div className="space-y-1">
-                            {section.items.map((item) => (
-                              <div key={item.key} className="flex items-start gap-2 text-sm">
-                                <span className="mt-0.5 text-slate-400">-&gt;</span>
-                                <div className="min-w-0">
-                                  <div className={toneClassNames[item.tone ?? "default"]}>{item.label}</div>
-                                  {item.meta ? <div className="truncate text-xs text-slate-400">{item.meta}</div> : null}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      ))
-                    ) : (
-                      <div className="text-sm italic text-slate-400">{t("impact.noDirectImpacts")}</div>
-                    )}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <GitBranch className="h-5 w-5 text-slate-500" />
-                  {t("impact.dependencyChains")}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                {impactQuery.data.dependencyChains.length > 0 ? (
-                  <div className="space-y-3">
-                    {impactQuery.data.dependencyChains.map((chain, index) => (
-                      <div key={`${chain.join("->")}-${index}`} className="rounded border border-slate-100 bg-slate-50 p-2 text-sm">
-                        {chain.map((step, stepIndex) => (
-                          <span key={`${step}-${stepIndex}`}>
-                            <span className="font-mono font-medium">{step}</span>
-                            {stepIndex < chain.length - 1 ? <span className="mx-2 text-slate-400">-&gt;</span> : null}
-                          </span>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-sm italic text-slate-400">{t("impact.noDependencyChains")}</div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
+<ImpactGraph key={searchType+":"+searchTarget} result={impactQuery.data} follow={point=>{setTrail([...trail,{target:searchTarget,type:searchType}]);follow(point)}}/>
         </div>
       ) : null}
 

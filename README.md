@@ -272,6 +272,8 @@ pnpm install
 pnpm db:migrate
 ```
 
+`pnpm db:migrate` now runs a fail-closed baseline integrity preflight before Drizzle DDL. If `analysisBaselines` already contains rows whose `analysisResultId` does not belong to the same project in `analysisResults`, migration stops before applying `0016` schema changes.
+
 ### 4) Start dev server
 
 ```bash
@@ -468,6 +470,7 @@ Operational notes:
 
 - `app` does not run migrations.
 - `migrate` is the only container that runs `pnpm db:migrate`.
+- The migration wrapper runs `scripts/preflight-baseline-integrity.mjs` first, so production-like and Docker migrations reject cross-project or missing baseline/result pairs before `0016` DDL starts.
 - The production app image keeps production dependencies only; it is not expected to contain `drizzle-kit`.
 - Production responses include security headers for content sniffing, referrer policy, frame blocking, CSP, and HSTS.
 - Rate limiting currently uses process-local stores. The supported production topology is one app replica unless Redis or another shared rate-limit store is added.
@@ -647,7 +650,7 @@ Version is sourced from `APP_VERSION` first, then `npm_package_version`, then `p
 | `scripts/f5-start.ps1` | VS Code F5 launcher: detached Docker startup, readiness wait, browser open, concise diagnostics |
 | `scripts/f5-stop.ps1`  | VS Code stop helper for the Docker demo stack                                                   |
 | `start-demo.cmd`       | Windows one-click launcher for the local Docker demo stack                                      |
-| `pnpm db:migrate`      | Apply Drizzle migrations                                                                        |
+| `pnpm db:migrate`      | Run baseline integrity preflight, then apply Drizzle migrations                                 |
 
 Raw production start requires an already-built app and an already-migrated database:
 
@@ -658,6 +661,26 @@ pnpm start
 ```
 
 `pnpm start` only runs the production server from `dist/`; it does not apply migrations. The production-like Docker Compose flow is different: `docker-compose.prod.yml` includes a dedicated `migrate` service, so migrations run as a separate container before the app becomes ready.
+
+Baseline-integrity migration preflight:
+
+- `pnpm db:migrate` first runs `scripts/preflight-baseline-integrity.mjs`
+- if `analysisBaselines` and `analysisResults` do not exist yet, preflight skips and initial migrations continue
+- if both tables exist, preflight runs this diagnostic query and fails closed when any row mismatches:
+
+```sql
+SELECT
+  b.projectId AS baselineProjectId,
+  b.analysisResultId,
+  r.projectId AS resultProjectId
+FROM analysisBaselines b
+LEFT JOIN analysisResults r
+  ON r.id = b.analysisResultId
+WHERE r.id IS NULL
+   OR r.projectId <> b.projectId;
+```
+
+- `0016_release_baseline_integrity.sql` is now pure DDL: the preflight script owns the data-integrity guard, and the migration itself only adds the unique index plus composite foreign key
 
 Docker equivalents:
 

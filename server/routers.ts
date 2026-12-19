@@ -46,9 +46,10 @@ import {
   type ProjectStatus,
 } from "@shared/contracts";
 import { TRPCError } from "@trpc/server";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { projects } from "../drizzle/schema";
+import { buildSourceManifest } from "./services/sourceFingerprint";
+import { files, projects } from "../drizzle/schema";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
@@ -438,6 +439,27 @@ export const appRouter = router({
       .query(async ({ ctx, input }) => {
         try {
           return await getAnalysisSnapshot(input, ctx.user.id);
+        } catch (error) {
+          raiseAsTrpc(error);
+        }
+      }),
+
+    getSource: protectedProcedure
+      .input(analysisRunInputSchema.extend({ path: z.string().min(1) }))
+      .output(z.string().nullable())
+      .query(async ({ ctx, input }) => {
+        try {
+          const run = await getAnalysisRunForProject(input.projectId, ctx.user.id, input.runId);
+          const entry = run.snapshot?.sourceManifest.find(file => file.path === input.path);
+          if (!entry) return null;
+          const db = await getDb();
+          if (!db) throw new TRPCError({code: "INTERNAL_SERVER_ERROR"});
+          const rows = await db.select({ filePath: files.filePath, content: files.content })
+            .from(files).where(and(eq(files.projectId, input.projectId), eq(files.filePath, entry.path)));
+          return rows.find(row => {
+            const [actual] = buildSourceManifest([row]);
+            return actual.path === entry.path && actual.sha256 === entry.sha256;
+          })?.content ?? null;
         } catch (error) {
           raiseAsTrpc(error);
         }

@@ -1,3 +1,4 @@
+import {Evidence} from "./Evidence";
 import { Download, Loader2, RefreshCcw } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
@@ -154,7 +155,7 @@ function SampleLocations({
     <div className="flex flex-wrap gap-2">
       {locations.map((location, index) => (
         <Badge key={`${location.sourceFile ?? "unknown"}:${location.lineNumber ?? index}`} variant="outline">
-          {(location.sourceFile ?? "來源待確認") + (location.lineNumber ? `:${location.lineNumber}` : "")}
+          <Evidence path={location.sourceFile} line={location.lineNumber}>{(location.sourceFile ?? "來源待確認") + (location.lineNumber ? `:${location.lineNumber}` : "")}</Evidence>
         </Badge>
       ))}
     </div>
@@ -209,8 +210,8 @@ export function RiskPanel({
               <Badge variant="outline">{analysisResultCopy.risk.affectedFiles(risk.affectedFileCount)}</Badge>
             </div>
             <CardDescription>
-              {risk.sourceFile ?? analysisResultCopy.risk.unknownSource}
-              {risk.lineNumber ? `:${risk.lineNumber}` : ""}
+              <Evidence path={risk.sourceFile} line={risk.lineNumber}>{risk.sourceFile ?? analysisResultCopy.risk.unknownSource}
+              {risk.lineNumber ? `:${risk.lineNumber}` : ""}</Evidence>
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-slate-700">
