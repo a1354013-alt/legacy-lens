@@ -1,5 +1,7 @@
+import {useProjectRefresh} from "./useProjectRefresh";
 import { useState } from "react";
 import {
+  projectReimportResponseSchema,
   dependencyKinds,
   dependencyTargetKinds,
   fieldDependencyOperationTypes,
@@ -8,7 +10,7 @@ import {
   ruleTypes,
   symbolKinds,
 } from "@shared/contracts";
-import { getReportDownloadErrorMessage, readHttpApiError } from "@/lib/httpApiErrors";
+import { getImportUploadErrorMessage,getReportDownloadErrorMessage, readHttpApiError } from "@/lib/httpApiErrors";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 import {
@@ -306,7 +308,7 @@ export function useAnalysisResultModel(projectId: number) {
 
   const triggerAnalysisMutation = trpc.analysis.trigger.useMutation({
     onSuccess: async () => {
-      await Promise.all([utils.projects.getById.invalidate(projectId), utils.analysis.getSnapshot.invalidate(projectId)]);
+      returnToCurrentSource();setRunPage(1);await Promise.all([utils.projects.getById.invalidate(projectId), utils.analysis.getSnapshot.invalidate(projectId),utils.analysis.listRuns.invalidate({projectId})]);
       toast.success(analysisResultCopy.toasts.analysisQueued);
     },
   });
@@ -327,6 +329,19 @@ export function useAnalysisResultModel(projectId: number) {
   const importWarnings = snapshot?.importWarnings ?? project?.importWarningsJson ?? [];
   const canRunAnalysis = project ? ["ready", "failed", "completed"].includes(project.status) : false;
   const canDownloadReport = canDownloadAnalysisReport(snapshot);
+
+  const jobKey = [project?.latestJob?.id,project?.latestJob?.status,project?.status,report?.id].join("/")
+  useProjectRefresh(jobKey,!project||shouldPollProjectStatus(project.status,project.analysisStatus,project.latestJob));
+  const handleReimport=async(body:FormData)=>{
+    const response=await fetch("/api/projects/"+projectId+"/upload",{method:"POST",credentials:"include",body})
+    if(!response.ok)throw new Error(getImportUploadErrorMessage(response.status,await readHttpApiError(response)))
+    projectReimportResponseSchema.parse(await response.json())
+    returnToCurrentSource()
+    setRunPage(1)
+    setActiveTab("overview")
+    await Promise.all([utils.projects.getById.invalidate(projectId),utils.analysis.invalidate(),utils.projects.list.invalidate()])
+    toast.success("匯入工作已排入佇列")
+  }
 
   const handleRunAnalysis = async () => {
     if (!project) {
@@ -526,7 +541,7 @@ export function useAnalysisResultModel(projectId: number) {
     importWarnings,
     canRunAnalysis,
     canDownloadReport,
-    handleRunAnalysis,
+    handleRunAnalysis,handleReimport,
     handleDownloadReport,
     handleDownloadHistoricalReport,
     handleDownloadComparison,

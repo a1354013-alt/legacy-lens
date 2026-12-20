@@ -97,7 +97,10 @@ jobs:
       - name: Run tests
         run: pnpm test
       - name: Run migration smoke
-        run: pnpm test:migration
+        run: |
+          key=$(docker exec "${{ job.services.mysql.id }}" cat /var/lib/mysql/public_key.pem | node -p "encodeURIComponent(require('node:fs').readFileSync(0,'utf8'))")
+          test -n "$key"
+          DATABASE_URL="${DATABASE_URL}?serverPublicKey=$key" pnpm test:migration
 
   build:
     runs-on: ubuntu-latest
@@ -119,6 +122,7 @@ jobs:
           test -d dist || { echo "Build output not found"; exit 1; }
           test -f dist/index.js || { echo "Server build not found"; exit 1; }
           test -d dist/public || { echo "Client build not found"; exit 1; }
+          test -f dist/services/jobWorkerThread.js || { echo "Worker build artifact not found: dist/services/jobWorkerThread.js"; exit 1; }
 
   docker-smoke:
     runs-on: ubuntu-latest

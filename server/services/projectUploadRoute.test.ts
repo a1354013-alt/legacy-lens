@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_ZIP_RAW_BYTES } from "../../shared/const";
 import { GIT_URL_MAX_LENGTH, PROJECT_DESCRIPTION_MAX_LENGTH, PROJECT_NAME_MAX_LENGTH } from "../../shared/contracts";
 import { AppError } from "../appError";
+import { logger } from "../_core/logger";
 import {
   cleanupExpiredUploadTempFiles,
   registerProjectUploadRoute,
@@ -613,6 +614,31 @@ describe("projectUploadRoute", () => {
     await cleanupExpiredUploadTempFiles(new Date("2026-01-03T00:00:00.000Z"), 24 * 60 * 60 * 1000);
 
     await expectFileExists(activeZipPath);
+  });
+
+  it("fails closed when active import ZIP lookup errors during cleanup", async () => {
+    const { getActiveImportZipTempFilePaths } = await import("./projectWorkflow");
+    await mkdir(uploadTempDir, { recursive: true });
+    const expiredZipPath = join(uploadTempDir, "expired.zip");
+    const oldDate = new Date("2026-01-01T00:00:00.000Z");
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    await writeFile(expiredZipPath, "zip");
+    await utimes(expiredZipPath, oldDate, oldDate);
+    vi.mocked(getActiveImportZipTempFilePaths).mockRejectedValueOnce(
+      new AppError("DATABASE_UNAVAILABLE", "Database connection is not configured.")
+    );
+
+    await cleanupExpiredUploadTempFiles(new Date("2026-01-03T00:00:00.000Z"), 24 * 60 * 60 * 1000);
+
+    await expectFileExists(expiredZipPath);
+    expect(warnSpy).toHaveBeenCalledWith(
+      "Upload temp cleanup aborted",
+      expect.objectContaining({
+        action: "project.upload.temp.cleanup",
+        aborted: true,
+        abortReason: "Database connection is not configured.",
+      })
+    );
   });
 
   it("removes expired orphan temp zip files after completed or failed jobs release them", async () => {

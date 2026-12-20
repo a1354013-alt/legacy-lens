@@ -142,10 +142,10 @@ async function startServer() {
   // Middleware order matters!
   // Health endpoints first (no rate limiting)
   registerHealthEndpoint(app);
-  
+
   // Rate limiting
   registerRateLimiters(app);
-  
+
   // Body parsers with enough headroom for the shared raw ZIP upload limit after base64 encoding.
   app.use(express.json({ limit: JSON_UPLOAD_BODY_LIMIT_BYTES }));
   app.use(express.urlencoded({ limit: JSON_UPLOAD_BODY_LIMIT_BYTES, extended: true }));
@@ -209,7 +209,7 @@ async function startServer() {
       projectWorkerEnabled,
       projectWorkerPollIntervalMs,
     });
-    
+
     // Log health endpoint availability
     logger.info("Health endpoints ready", { action: "server.health", status: "ok", port });
   });

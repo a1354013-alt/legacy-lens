@@ -8,6 +8,8 @@ const hostDbPort = globalThis.process.env.LEGACY_LENS_DB_PORT ?? "33306";
 const pollTimeoutMs = parseStrictPositiveIntegerEnv("LEGACY_LENS_SMOKE_TIMEOUT_MS", 180000);
 const pollIntervalMs = 2_000;
 const httpRequestTimeoutMs = 3_000;
+const migrateRetryCount = 3;
+const migrateRetryDelayMs = 5_000;
 const services = ["db", "migrate", "app"];
 
 let lastMigrateOutput = "";
@@ -44,6 +46,21 @@ function formatDockerError(error) {
   }
 
   return combinedMessage;
+}
+
+function isTransientDatabaseStartupError(error) {
+  const stdout =
+    error && typeof error === "object" && "stdout" in error && typeof error.stdout === "string"
+      ? error.stdout
+      : "";
+  const stderr =
+    error && typeof error === "object" && "stderr" in error && typeof error.stderr === "string"
+      ? error.stderr
+      : "";
+  const message = error instanceof Error ? error.message : String(error);
+  const normalized = `${message}\n${stdout}\n${stderr}`.toLowerCase();
+
+  return normalized.includes("econnrefused") || normalized.includes("can't connect");
 }
 
 function runCommand(command, args, options = {}) {
@@ -230,13 +247,38 @@ async function verifyDockerAvailable() {
 }
 
 async function runMigrate() {
-  const result = await runCompose(["run", "--rm", "migrate"], {
-    printStdout: false,
-    printStderr: false,
-  });
-  lastMigrateOutput = [result.stdout, result.stderr].filter(Boolean).join("");
-  if (lastMigrateOutput) {
-    globalThis.console.log(lastMigrateOutput.trimEnd());
+  for (let attempt = 1; attempt <= migrateRetryCount; attempt += 1) {
+    try {
+      const result = await runCompose(["run", "--rm", "migrate"], {
+        printStdout: false,
+        printStderr: false,
+      });
+      lastMigrateOutput = [result.stdout, result.stderr].filter(Boolean).join("");
+      if (lastMigrateOutput) {
+        globalThis.console.log(lastMigrateOutput.trimEnd());
+      }
+      return;
+    } catch (error) {
+      const stdout =
+        error && typeof error === "object" && "stdout" in error && typeof error.stdout === "string"
+          ? error.stdout
+          : "";
+      const stderr =
+        error && typeof error === "object" && "stderr" in error && typeof error.stderr === "string"
+          ? error.stderr
+          : "";
+      lastMigrateOutput = [stdout, stderr].filter(Boolean).join("");
+
+      if (attempt === migrateRetryCount || !isTransientDatabaseStartupError(error)) {
+        throw error;
+      }
+
+      globalThis.console.warn(
+        `Migrate attempt ${attempt} hit a transient database startup error. Waiting for db health and retrying...`
+      );
+      await waitForServiceHealthy("db");
+      await new Promise((resolve) => globalThis.setTimeout(resolve, migrateRetryDelayMs));
+    }
   }
 }
 
