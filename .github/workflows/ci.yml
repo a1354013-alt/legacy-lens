@@ -97,7 +97,10 @@ jobs:
       - name: Run tests
         run: pnpm test
       - name: Run migration smoke
-        run: pnpm test:migration
+        run: |
+          key=$(docker exec "${{ job.services.mysql.id }}" cat /var/lib/mysql/public_key.pem | node -p "encodeURIComponent(require('node:fs').readFileSync(0,'utf8'))")
+          test -n "$key"
+          DATABASE_URL="${DATABASE_URL}?serverPublicKey=$key" pnpm test:migration
 
   build:
     runs-on: ubuntu-latest

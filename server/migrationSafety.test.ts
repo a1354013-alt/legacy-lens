@@ -48,7 +48,7 @@ function splitSqlStatements(sqlText: string) {
 function buildAdminConnectionUri(connectionString: string) {
   const url = new URL(connectionString);
   url.pathname = "/";
-  url.search = "";
+  // Keep the same TLS or pinned server key settings for administrative connections.
   url.hash = "";
   return url.toString();
 }

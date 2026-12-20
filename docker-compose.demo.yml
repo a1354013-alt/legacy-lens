@@ -7,7 +7,9 @@ services:
       args:
         VITE_DEV_AUTH_BYPASS: "1"
     environment:
-      - DATABASE_URL=mysql://root:password@db:3306/legacy_lens
+      - DATABASE_URL=mysql://root:password@db:3306/legacy_lens?socketPath=/var/run/mysqld/mysqld.sock
+    volumes:
+      - mysql-socket:/var/run/mysqld:ro
     depends_on:
       db:
         condition: service_healthy
@@ -29,7 +31,7 @@ services:
       - PORT=3000
       - APP_VERSION=${APP_VERSION:-demo}
       - PUBLIC_ORIGIN=${PUBLIC_ORIGIN:-http://localhost:${LEGACY_LENS_PORT:-3000}}
-      - DATABASE_URL=mysql://root:password@db:3306/legacy_lens
+      - DATABASE_URL=mysql://root:password@db:3306/legacy_lens?socketPath=/var/run/mysqld/mysqld.sock
       - JWT_SECRET=${JWT_SECRET:-legacy-lens-demo-secret-0123456789}
       - VITE_APP_ID=${VITE_APP_ID:-legacy-lens-demo}
       - VITE_OAUTH_PORTAL_URL=${VITE_OAUTH_PORTAL_URL:-http://localhost:3001}
@@ -59,6 +61,8 @@ services:
       - LAST_SIGNED_IN_WRITE_THROTTLE_MS=${LAST_SIGNED_IN_WRITE_THROTTLE_MS:-900000}
       - GRACEFUL_SHUTDOWN_TIMEOUT_MS=${GRACEFUL_SHUTDOWN_TIMEOUT_MS:-10000}
       - GIT_COMMIT=${GIT_COMMIT:-demo}
+    volumes:
+      - mysql-socket:/var/run/mysqld:ro
     depends_on:
       db:
         condition: service_healthy
@@ -93,6 +97,7 @@ services:
       - MYSQL_PASSWORD=legacy_password
     volumes:
       - mysql-data:/var/lib/mysql
+      - mysql-socket:/var/run/mysqld
     healthcheck:
       test:
         [
@@ -114,6 +119,7 @@ services:
       - legacy-lens-network
 
 volumes:
+  mysql-socket:
   mysql-data:
     driver: local
 
