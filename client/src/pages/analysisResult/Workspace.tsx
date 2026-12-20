@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import {
+  Sparkles,
   LayoutDashboard,
   Files,
   Workflow,
@@ -18,6 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "@/locales";
 import type { useAnalysisResultModel } from "./useAnalysisResultModel";
 import { SourceContext, type Destination } from "./Evidence";
+import { AIAnalysis } from "./AIAnalysis";
 import { SourceViewer } from "./SourceViewer";
 
 export type PanelProps = { model: ReturnType<typeof useAnalysisResultModel>; projectId: number };
@@ -28,6 +30,7 @@ const groups = [
       ["overview", LayoutDashboard, t("analysis.tabs.overview")],
       ["source", Files, "原始碼"],
       ["flow", Workflow, t("analysisV11.tabs.flow")],
+      ["ai", Sparkles, "AI 智慧分析"],
       ["impact", Network, t("analysis.tabs.impact")],
     ],
   ],
@@ -59,11 +62,13 @@ const groups = [
 
 export function Workspace({ model, projectId, children }: PanelProps & { children: ReactNode }) {
   const { activeTab, setActiveTab, inspectedRunId, snapshot } = model;
+  const [visitedAI, setVisitedAI] = useState(activeTab === "ai");
   const [destination, setDestination] = useState<Destination>({});
   const current = snapshot?.report?.id;
   const scoped = activeTab === "flow" || activeTab === "buildDoctor";
   const runId = scoped ? (inspectedRunId ?? current) : current;
   function navigate(tab: string) {
+    if (tab === "ai") setVisitedAI(true);
     if (tab === "source")
       setDestination({ runId: scoped ? runId : activeTab === "history" ? (inspectedRunId ?? current) : current });
     setActiveTab(tab);
@@ -103,6 +108,11 @@ export function Workspace({ model, projectId, children }: PanelProps & { childre
           ))}
         </TabsList>
         <div className="min-w-0 [overflow-wrap:anywhere]">
+          <TabsContent value="ai" forceMount className="data-[state=inactive]:hidden">
+            {(visitedAI || activeTab === "ai") && (
+              <AIAnalysis projectId={projectId} initialRun={inspectedRunId ?? current} />
+            )}
+          </TabsContent>
           <TabsContent value="source">
             {activeTab === "source" &&
               (destination.runId ? (
