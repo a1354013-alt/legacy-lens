@@ -1,16 +1,35 @@
-﻿import { Card,CardContent,CardDescription,CardHeader,CardTitle } from "@/components/ui/card";
+﻿import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { TabsContent } from "@/components/ui/tabs";
 import { t } from "@/locales";
 import { FileText } from "lucide-react";
 import type { PanelProps } from "./Workspace";
- export function Documents({model}:PanelProps){const {report}=model;
-return (          <TabsContent value="documents" className="grid gap-4 lg:grid-cols-2">
-            <DocumentCard title="FLOW.md" description={t("analysis.documents.flow")} content={renderDocumentPreview(report?.flowMarkdown)} />
-            <DocumentCard title="DATA_DEPENDENCY.md" description={t("analysis.documents.dataDependency")} content={renderDocumentPreview(report?.dataDependencyMarkdown)} />
-            <DocumentCard title="RISKS.md" description={t("analysis.documents.risks")} content={renderDocumentPreview(report?.risksMarkdown)} />
-            <DocumentCard title="RULES.yaml" description={t("analysis.documents.rules")} content={renderDocumentPreview(report?.rulesYaml)} />
-          </TabsContent>
-);}
+export function Documents({ model }: PanelProps) {
+  const { report } = model;
+  return (
+    <TabsContent value="documents" className="grid gap-4 lg:grid-cols-2">
+      <DocumentCard
+        title="FLOW.md"
+        description={t("analysis.documents.flow")}
+        content={renderDocumentPreview(report?.flowMarkdown)}
+      />
+      <DocumentCard
+        title="DATA_DEPENDENCY.md"
+        description={t("analysis.documents.dataDependency")}
+        content={renderDocumentPreview(report?.dataDependencyMarkdown)}
+      />
+      <DocumentCard
+        title="RISKS.md"
+        description={t("analysis.documents.risks")}
+        content={renderDocumentPreview(report?.risksMarkdown)}
+      />
+      <DocumentCard
+        title="RULES.yaml"
+        description={t("analysis.documents.rules")}
+        content={renderDocumentPreview(report?.rulesYaml)}
+      />
+    </TabsContent>
+  );
+}
 export function renderDocumentPreview(content: string | null | undefined) {
   if (!content) {
     return t("analysis.empty.noDocument");

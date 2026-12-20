@@ -1,4 +1,5 @@
-import { useState,useEffect,useRef } from "react";
+import {useProjectRefresh} from "./useProjectRefresh";
+import { useState } from "react";
 import {
   projectReimportResponseSchema,
   dependencyKinds,
@@ -330,15 +331,7 @@ export function useAnalysisResultModel(projectId: number) {
   const canDownloadReport = canDownloadAnalysisReport(snapshot);
 
   const jobKey = [project?.latestJob?.id,project?.latestJob?.status,project?.status,report?.id].join("/")
-  const previousJob = useRef(jobKey)
-  useEffect(()=>{
-    if(previousJob.current===jobKey)return
-    previousJob.current=jobKey
-    if(!project || shouldPollProjectStatus(project.status,project.analysisStatus,project.latestJob))return
-    void utils.analysis.invalidate()
-    void utils.projects.list.invalidate()
-  },[jobKey,project,utils])
-
+  useProjectRefresh(jobKey,!project||shouldPollProjectStatus(project.status,project.analysisStatus,project.latestJob));
   const handleReimport=async(body:FormData)=>{
     const response=await fetch("/api/projects/"+projectId+"/upload",{method:"POST",credentials:"include",body})
     if(!response.ok)throw new Error(getImportUploadErrorMessage(response.status,await readHttpApiError(response)))

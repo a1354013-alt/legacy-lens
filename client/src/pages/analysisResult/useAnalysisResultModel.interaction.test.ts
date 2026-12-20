@@ -49,9 +49,9 @@ const mocks = vi.hoisted(() => {
 
   const trpc = {
     useUtils: () => ({
-      projects: { getById: { invalidate: vi.fn() } },
+      projects: { list:{invalidate:vi.fn()},getById: { invalidate: vi.fn() } },
       analysis: {
-        getSnapshot: { invalidate: vi.fn() },
+        invalidate:vi.fn(),getSnapshot: { invalidate: vi.fn() },
         listRuns: { invalidate: vi.fn() },
         getRun: { invalidate: vi.fn() },
         getDiff: { invalidate: vi.fn() },
@@ -110,6 +110,18 @@ describe("useAnalysisResultModel high-value interactions", () => {
     mocks.setBaselineMutate.mockClear();
     mocks.clearBaselineMutate.mockClear();
     vi.stubGlobal("fetch", vi.fn());
+  });
+
+  it("reimports into the same project and returns to current analysis",async()=>{
+    const {result}=renderHook(()=>useAnalysisResultModel(1));
+    act(()=>{result.current.inspectRun(55);result.current.setActiveTab("history")});
+    const body=new FormData();
+    body.set("gitUrl","https://example.org/project.git");
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({jobId:8,jobType:"import_git"}));
+    await act(async()=>result.current.handleReimport(body));
+    expect(fetch).toHaveBeenCalledWith("/api/projects/1/upload",{method:"POST",body,credentials:"include"});
+    expect(result.current.activeTab).toBe("overview");
+    expect(result.current.inspectedRunId).toBeNull();
   });
 
   it("surfaces set baseline mutation failure", () => {

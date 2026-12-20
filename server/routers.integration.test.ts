@@ -435,6 +435,24 @@ describe("appRouter integration", () => {
     const summaryJson = JSON.parse(await summary!.async("text")) as Record<string, unknown>;
     expect(String(summaryJson.limitationSummary)).toContain("legacy impact review assistant");
     expect(summaryJson.confidence).toEqual(expect.objectContaining({ score: expect.any(Number), level: expect.any(String) }));
+
+    const source = {projectId:created.projectId, runId:runs.items[0].id, path:"main.go"};
+    expect(await caller.analysis.getSource(source)).toBe("package main");
+    expect(await caller.analysis.getSource({...source,path:"missing.go"})).toBeNull();
+    const other = createContext();
+    other.user = {...other.user!, id:99};
+    await expect(appRouter.createCaller(other).analysis.getSource(source)).rejects.toThrow();
+    zipFiles[0].content="package revised";
+    const reimport = await caller.projects.uploadFiles({projectId:created.projectId,zipContent:"encoded"});
+    await waitForProjectJobForTests(reimport.jobId);
+    await waitForAllProjectJobsForTests();
+    const updated = await caller.analysis.listRuns({projectId:created.projectId,page:1,pageSize:10});
+    expect(updated.items).toHaveLength(2);
+    const compareRunId = updated.items[0].id;
+    expect(await caller.analysis.getSource(source)).toBeNull();
+    expect(await caller.analysis.getSource({...source,runId:compareRunId})).toBe("package revised");
+    const diff = await caller.analysis.getDiff({projectId:created.projectId,baseRunId:source.runId,compareRunId});
+    expect(diff.files.changed.total).toBe(1);
   }, 10_000);
 
   it("lists only the current user's projects and jobs", async () => {

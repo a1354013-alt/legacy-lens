@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getAffectedComponentCount } from "./impactAnalysisSummary";
-import {ImpactGraph,type ImpactPoint} from "./ImpactGraph"
+import { ImpactGraph, type ImpactPoint } from "./ImpactGraph";
 import type { ImpactTargetType } from "@shared/contracts";
 import { t } from "@/locales";
 import { impactTargetTypeLabel } from "@/locales/uiLabels";
@@ -33,15 +33,19 @@ export function ImpactAnalysisPanel({ projectId }: ImpactAnalysisPanelProps) {
     const nextTarget = target.trim();
     if (!nextTarget) return;
 
-    setTrail([]);setSearchTarget(nextTarget);
+    setTrail([]);
+    setSearchTarget(nextTarget);
     setSearchType(type);
   };
 
-  const [trail,setTrail]=useState<ImpactPoint[]>([])
- function follow(point:ImpactPoint){
- setTarget(point.target);setType(point.type);setSearchTarget(point.target);setSearchType(point.type)
- }
-   return (
+  const [trail, setTrail] = useState<ImpactPoint[]>([]);
+  function follow(point: ImpactPoint) {
+    setTarget(point.target);
+    setType(point.type);
+    setSearchTarget(point.target);
+    setSearchType(point.type);
+  }
+  return (
     <div className="space-y-6">
       <Card>
         <CardHeader>
@@ -61,11 +65,11 @@ export function ImpactAnalysisPanel({ projectId }: ImpactAnalysisPanelProps) {
                 placeholder={t("impact.placeholder")}
                 className="pl-9"
                 value={target}
-                onChange={(event) => setTarget(event.target.value)}
-                onKeyDown={(event) => event.key === "Enter" && handleAnalyze()}
+                onChange={event => setTarget(event.target.value)}
+                onKeyDown={event => event.key === "Enter" && handleAnalyze()}
               />
             </div>
-            <Select value={type} onValueChange={(value) => setType(value as ImpactTargetType)}>
+            <Select value={type} onValueChange={value => setType(value as ImpactTargetType)}>
               <SelectTrigger className="w-full sm:w-[180px]">
                 <SelectValue placeholder={t("impact.selectType")} />
               </SelectTrigger>
@@ -87,7 +91,23 @@ export function ImpactAnalysisPanel({ projectId }: ImpactAnalysisPanelProps) {
         </CardContent>
       </Card>
 
-      {trail.length>0&&<nav aria-label="追蹤紀錄" className="flex flex-wrap gap-2 text-sm">{trail.map((p,i)=><button key={i} className="text-blue-700" onClick={()=>{setTrail(trail.slice(0,i));follow(p)}}>{p.target} →</button>)}{searchTarget}</nav>}
+      {trail.length > 0 && (
+        <nav aria-label="追蹤紀錄" className="flex flex-wrap gap-2 text-sm">
+          {trail.map((p, i) => (
+            <button
+              key={i}
+              className="text-blue-700"
+              onClick={() => {
+                setTrail(trail.slice(0, i));
+                follow(p);
+              }}
+            >
+              {p.target} →
+            </button>
+          ))}
+          {searchTarget}
+        </nav>
+      )}
       {impactQuery.isLoading && searchTarget ? (
         <div className="space-y-4">
           <Skeleton className="h-24 w-full" />
@@ -147,11 +167,6 @@ export function ImpactAnalysisPanel({ projectId }: ImpactAnalysisPanelProps) {
             <AlertTitle>{t("impact.summary")}</AlertTitle>
             <AlertDescription className="space-y-2">
               <p>{impactQuery.data.summary}</p>
-              {impactSections.some((section) => section.hiddenCount > 0) ? (
-                <p className="text-xs text-slate-500">
-                  {t("impact.capped", { limit: DEFAULT_IMPACT_SECTION_LIMIT })}
-                </p>
-              ) : null}
             </AlertDescription>
           </Alert>
 
@@ -169,7 +184,14 @@ export function ImpactAnalysisPanel({ projectId }: ImpactAnalysisPanelProps) {
             </Alert>
           ) : null}
 
-<ImpactGraph key={searchType+":"+searchTarget} result={impactQuery.data} follow={point=>{setTrail([...trail,{target:searchTarget,type:searchType}]);follow(point)}}/>
+          <ImpactGraph
+            key={searchType + ":" + searchTarget}
+            result={impactQuery.data}
+            follow={point => {
+              setTrail([...trail, { target: searchTarget, type: searchType }]);
+              follow(point);
+            }}
+          />
         </div>
       ) : null}
 
