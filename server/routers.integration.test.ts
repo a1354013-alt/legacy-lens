@@ -442,6 +442,26 @@ describe("appRouter integration", () => {
     const other = createContext();
     other.user = {...other.user!, id:99};
     await expect(appRouter.createCaller(other).analysis.getSource(source)).rejects.toThrow();
+    const adviceInput = {projectId: created.projectId,runId: source.runId,provider:"openai",consent:true} as const;
+    const outbound = vi.spyOn(globalThis,"fetch").mockRejectedValue(new Error("no live requests"));
+    try {
+      vi.stubEnv("AI_ENABLED","false");
+      expect(await caller.analysis.aiAdvice(adviceInput)).toEqual({status:"disabled"});
+      vi.stubEnv("AI_ENABLED","true");
+      vi.stubEnv("AI_PROVIDER","openai");
+      vi.stubEnv("OPENAI_API_KEY","test-secret");
+      vi.stubEnv("OPENAI_MODEL","test-model");
+      expect(await caller.analysis.aiOptions()).toEqual(["openai"]);
+      await expect(caller.analysis.aiAdvice({...adviceInput,consent:false} as unknown as typeof adviceInput)).rejects.toThrow();
+      await expect(appRouter.createCaller(other).analysis.aiAdvice(adviceInput)).rejects.toThrow();
+      expect(outbound).not.toHaveBeenCalled();
+      await expect(caller.analysis.aiAdvice(adviceInput)).rejects.toThrow("連線失敗");
+      expect(outbound).toHaveBeenCalledOnce();
+      expect(await caller.analysis.getSource(source)).toBe("package main");
+    } finally {
+      outbound.mockRestore();
+      vi.unstubAllEnvs();
+    }
     zipFiles[0].content="package revised";
     const reimport = await caller.projects.uploadFiles({projectId:created.projectId,zipContent:"encoded"});
     await waitForProjectJobForTests(reimport.jobId);

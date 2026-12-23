@@ -37,7 +37,7 @@ export interface CreateRateLimiterOptions {
   skipInTest?: boolean;
 }
 
-export type ProcedureRateLimitBucket = "upload" | "clone" | "analysis" | "heavyRead" | "api";
+export type ProcedureRateLimitBucket = "upload" | "clone" | "ai" | "analysis" | "heavyRead" | "api";
 type ProcedureRateLimitIdentity = {
   path: string;
   userId?: number | null;
@@ -92,6 +92,16 @@ const defaultConfigs: Record<string, RateLimiterConfig> = {
     windowMs: 15 * 60 * 1000,
     max: 5,
     message: "Too many Git clone requests, please wait before cloning another repository",
+    standardHeaders: true,
+    legacyHeaders: false,
+    skipSuccessfulRequests: false,
+    skipFailedRequests: false,
+  },
+
+  ai: {
+    windowMs: 10 * 60 * 1000,
+    max: 6,
+    message: "AI 分析請求過於頻繁，請稍後再試。",
     standardHeaders: true,
     legacyHeaders: false,
     skipSuccessfulRequests: false,
@@ -173,6 +183,7 @@ const procedureBucketByPath: Record<string, ProcedureRateLimitBucket> = {
   "projects.uploadFiles": "upload",
   "projects.cloneGit": "clone",
   "analysis.trigger": "analysis",
+  "analysis.aiAdvice": "ai",
   "analysis.getSnapshot": "heavyRead",
   "analysis.getSymbolsPage": "heavyRead",
   "analysis.getFieldsPage": "heavyRead",

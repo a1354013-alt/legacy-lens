@@ -1,3 +1,5 @@
+import { AIService } from "./services/aiService";
+import { aiConfig, names, OpenAIProvider, GeminiProvider, AIRequestError } from "./services/aiProviders";
 import {
   COOKIE_NAME,
   MAX_LEGACY_BASE64_ZIP_BYTES,
@@ -441,6 +443,30 @@ export const appRouter = router({
           return await getAnalysisSnapshot(input, ctx.user.id);
         } catch (error) {
           raiseAsTrpc(error);
+        }
+      }),
+
+    aiOptions: protectedProcedure.query(() => aiConfig().map(({ name }) => name)),
+    aiAdvice: protectedProcedure
+      .input(analysisRunInputSchema.extend({
+        provider: z.enum(names),
+        consent: z.literal(true),
+      }).strict())
+      .mutation(async ({ ctx, input, signal }) => {
+        const config = aiConfig().find(c => c.name === input.provider);
+        if (!config) return { status: "disabled" } as const;
+        const run = await getAnalysisRunForProject(input.projectId, ctx.user.id, input.runId).catch(raiseAsTrpc);
+        if (!run.snapshot) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "此版本沒有可用的分析快照。" });
+        }
+        try {
+          const provider = config.name === "openai" ? new OpenAIProvider(config) : new GeminiProvider(config);
+          return await new AIService(provider).advise(run, signal);
+        } catch (error) {
+          throw new TRPCError({
+            code: "BAD_GATEWAY",
+            message: error instanceof AIRequestError ? error.message : "AI 未通過證據驗證，未採用這次結果。",
+          });
         }
       }),
 
